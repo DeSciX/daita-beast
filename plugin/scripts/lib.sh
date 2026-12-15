@@ -2352,9 +2352,17 @@ issue_body_versions() {
   rm -f "$acc" "$err"
 }
 
-# RECORD_PATH_RE: the dated records' directory (an ERE and a Python regex alike). The publish scrub refuses it in what
-# leaves the twin; wrapup.sh plan deletes the record files a closed row names under it. One owner of the shape.
-RECORD_PATH_RE='(org|docs)/records/'
+# The dated records' directory, one owner of its shape (Python regexes; the publish scrub and wrapup.sh read them here):
+# RECORD_DIR_RE: org/records/ or docs/records/ at a path start (the string's start, or after any character but a name
+#   character, so not example.org/records/ or egpt-docs/records/). Any file under it is a record, whatever its name
+#   (hidden, dash-led, non-ASCII, in a subdirectory): the scrub refuses every published path it matches, and wrapup.sh
+#   plan selects every named file it matches for deletion.
+# RECORD_MENTION_RE: a record's path in text: RECORD_DIR_RE followed by a name, any character but whitespace, a quote,
+#   a backtick, < > * { } ) ] , ; | or \ (a run of . : ! ? before a terminator is sentence punctuation, not a name). So
+#   the directory named alone (`org/records/`), a glob or a <placeholder> under it does not hit; .archive/x, -x, @x, #x,
+#   $x, (x), [x], ~x and a non-ASCII name do. The publish scrub refuses it in every text line that leaves the twin.
+RECORD_DIR_RE='(?<![A-Za-z0-9_.-])(org|docs)/records/'
+RECORD_MENTION_RE="${RECORD_DIR_RE}"'(?![.:!?]+(?:[\s`'"'"'")\]>]|$))[^\s`'"'"'"<>*{}),;|\\\]][^\s`'"'"'"<>*]*'
 
 # The words class (scrub_scan): a closed row's words hit only as a stretch of WORDS_MIN consecutive words of which at
 # least WORDS_MIN_RARE are outside WORDS_COMMON (English stopwords and the protocol's verbs). A word is a WORDS_TOKEN_RE
@@ -2563,7 +2571,7 @@ scrub_owner_refusal() {
 }
 
 # scrub_patterns [roster]: the pattern bag, JSON {bag, slugs: [...], names: [...], skipped: [...], words: [{url, words}],
-# allow_words: [...], roster: [{pattern, paths}], vendored: [<dir>, ...], record_re}: the facts the scanner matches, derived
+# allow_words: [...], roster: [{pattern, paths}], vendored: [<dir>, ...], record_dir_re, record_mention_re}: the facts the scanner matches, derived
 # from the roster (the repo's own by default) and GitHub (every read through gh_get, so a warm cache costs no quota). names are the bare names
 # checked (exact case, 5 characters or more, not in the roster's scrub_allow); skipped the bare names left out, whose slug
 # form is still checked. words are the verbatim close words of the twin's closed rows, except a row whose close words are
@@ -2620,11 +2628,11 @@ scrub_patterns() {
       words="$(jq -c -s 'add' <(printf '%s\n' "$words") <(printf '%s\n' "$body"))"
     done
   done
-  jq -n --arg s "$slugs" --arg nm "$names" --argjson w "$words" --argjson rs "$rs" --argjson v "$vend" --arg rec "$RECORD_PATH_RE" '
+  jq -n --arg s "$slugs" --arg nm "$names" --argjson w "$words" --argjson rs "$rs" --argjson v "$vend" --arg rdir "$RECORD_DIR_RE" --arg rmen "$RECORD_MENTION_RE" '
     ($nm | split("\n") | map(select(length > 0)) | unique) as $all
     | ($all | map(select(length >= 5 and (. as $n | $rs.allow | index($n) | not)))) as $chk
     | {bag: "beast-scrub-patterns/1", slugs: ($s | split("\n") | map(select(length > 0))), names: $chk, skipped: ($all - $chk),
-       words: ($w | unique_by(.words)), allow_words: $rs.allow_words, roster: $rs.scrub, vendored: $v, record_re: $rec}'
+       words: ($w | unique_by(.words)), allow_words: $rs.allow_words, roster: $rs.scrub, vendored: $v, record_dir_re: $rdir, record_mention_re: $rmen}'
 }
 
 # scrub_scan <root> <patterns file> <base> <branch> <body file> [<format> [<tree dir> [<paths file>]]]: the scanner, the one
@@ -2655,7 +2663,7 @@ try:
     P = json.load(open(pat_file, encoding="utf-8"))
 except Exception as x:
     fail("the pattern bag %s is not JSON: %s" % (pat_file, x))
-SHAPE = {"slugs": list, "names": list, "skipped": list, "words": list, "allow_words": list, "roster": list, "vendored": list, "record_re": str}
+SHAPE = {"slugs": list, "names": list, "skipped": list, "words": list, "allow_words": list, "roster": list, "vendored": list, "record_dir_re": str, "record_mention_re": str}
 if not isinstance(P, dict) or P.get("bag") != "beast-scrub-patterns/1":
     fail("%s is not a pattern bag (\"bag\": \"beast-scrub-patterns/1\"; publish.sh scan --dump-patterns writes one)" % pat_file)
 for k, t in SHAPE.items():
@@ -2670,7 +2678,8 @@ try:
     for n in P["names"]:   # exact case: a repo's own name, never the English word it may also be
         rules.append(("private-name", "private repo name " + n, re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(n) + r"(?![A-Za-z0-9_-])"), None))
     rules.append(("local-path", "local path", re.compile(r"(?<![A-Za-z0-9_.~-])/(Users|home)/[A-Za-z0-9._-]+/"), None))
-    rules.append(("record-path", "record path", re.compile(P["record_re"]), None))
+    rules.append(("record-path", "record path", re.compile(P["record_mention_re"]), None))
+    RECORD_DIR = re.compile(P["record_dir_re"])   # a published path: any file under a records directory
     for e in P["roster"]:   # parsed and compiled once already by roster_scrub (lib.sh)
         rules.append(("roster-scrub", "roster scrub /%s/%s" % (e["pattern"], "" if e["paths"] is None else " in " + ",".join(e["paths"])), re.compile(e["pattern"]), e["paths"]))
     def applies(globs, path):
@@ -2719,8 +2728,8 @@ try:
             if fnmatch.fnmatchcase(leaf, g): hits.append(("path", path, None, "path-name", "path name: secret-shaped file name (%s)" % g, leaf)); break
         for cid, cls, rx, globs in rules:
             if not applies(globs, path): continue
-            m = rx.search(path)
-            if m: hits.append(("path", path, None, "path-name", "path name: " + cls, m.group(0)))
+            m = (RECORD_DIR if cid == "record-path" else rx).search(path)
+            if m: hits.append(("path", path, None, "path-name", "path name: " + cls, path if cid == "record-path" else m.group(0)))
     binaries = set()
     def is_binary(data): return b"\0" in data[:8000]
     def scan_text(path, data):

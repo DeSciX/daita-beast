@@ -88,7 +88,9 @@
 #                  checked bare (their slug form still is)
 #   local path     /Users/<name>/ or /home/<name>/ (a checkout path on a machine)
 #   BEAST- line    a filled-in coordination line: one starting BEAST-<WORD> with no <placeholder> or $variable
-#   record path    a records/ directory under org/ or docs/ (the dated records; RECORD_PATH_RE, lib.sh)
+#   record path    a records/ directory under org/ or docs/ at a path start (the dated records): as a path, any file
+#                  under it (RECORD_DIR_RE); in text, the directory followed by a name, so the directory named alone, a
+#                  glob or a <placeholder> under it does not hit (RECORD_MENTION_RE, lib.sh)
 #   words          a stretch of 5 consecutive words with at least 2 outside the common-word list (WORDS_*, lib.sh), case,
 #                  whitespace and punctuation folded, of the words on a closed row of the twin (the close comment's verbatim
 #                  words, decision rows and PR rows), except a close on the row's own approving phrase. The roster's

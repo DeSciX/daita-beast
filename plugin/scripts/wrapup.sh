@@ -10,7 +10,7 @@
 #       answer: those under the milestone, and those under none answered before the plan) and the messages older than
 #       the plan; on the tracking issues of the repo's seats, the BEAST-STATUS and BEAST-ACK comments older than the
 #       plan except each seat's newest handoff (BEAST-NOTES and the watchdog's BEAST-WATCHDOG-NOTES are never deleted, and the plan
-#       lists them under keep); the record files (RECORD_PATH_RE) named on
+#       lists them under keep); the record files (RECORD_DIR_RE) named on
 #       the closed rows that exist in the repo; and the plan's own directory. What it keeps: the open items (carried to
 #       --carry, by default the soonest other open milestone; the plan refuses open items with nowhere to carry them).
 #       What the fold-in must cover: each closed row's title, words and record, and the milestone's Report: line.
@@ -124,7 +124,7 @@ for m in re.finditer(r"(?<![A-Za-z0-9_./-])(?:\./)?([A-Za-z0-9_.-][A-Za-z0-9_./-
     out.append(m.group(1).rstrip(".,;:"))
 for p in dict.fromkeys(out):
     if re.search(rec, p): print(p)
-' "$repo" "$RECORD_PATH_RE")
+' "$repo" "$RECORD_DIR_RE")
   done < <(jq -c '.[]' <<< "$items")
   # the desks of the repo
   local d seat parsed open_asks
